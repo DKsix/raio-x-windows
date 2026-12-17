@@ -1,0 +1,38 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<title>Raio-X</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="icone.svg" type="image/svg+xml">
+<link rel="stylesheet" href="estilo.css">
+</head>
+<body>
+<aside class="lateral">
+  <div class="marca">
+    <img src="icone.svg" alt="" width="30" height="30">
+    <div><strong>Raio-X</strong><span>somente leitura</span></div>
+  </div>
+  <nav id="menu" aria-label="Telas">
+    <button data-tela="inicio" data-icone="casa">Início</button>
+    <button data-tela="navegar" data-icone="pasta" data-precisa>Navegar</button>
+    <button data-tela="maiores" data-icone="barras" data-precisa>Maiores arquivos</button>
+    <button data-tela="duplicados" data-icone="copia" data-precisa>Duplicados</button>
+    <button data-tela="tipos" data-icone="pizza" data-precisa>Tipos de arquivo</button>
+  </nav>
+  <div class="lateral-rodape" id="info-analise"></div>
+</aside>
+<main>
+  <header class="topo">
+    <h1 id="titulo">Início</h1>
+    <form id="form-busca" class="busca" role="search">
+      <input id="busca" type="search" placeholder="Buscar por nome…" autocomplete="off" aria-label="Buscar por nome" disabled>
+    </form>
+  </header>
+  <section id="tela" class="tela" tabindex="-1"></section>
+</main>
+<div id="modal" class="modal" hidden></div>
+<div id="aviso" class="aviso" role="status" hidden></div>
+<script src="app.js"></script>
+</body>
+</html>
