@@ -36,5 +36,6 @@ def desenhar():
 
 if __name__ == "__main__":
     destino = sys.argv[1] if len(sys.argv) > 1 else os.path.join(os.path.dirname(__file__), "..", "assets", "raiox.ico")
+    os.makedirs(os.path.dirname(os.path.abspath(destino)), exist_ok=True)
     desenhar().save(destino, sizes=[(16, 16), (24, 24), (32, 32), (48, 48), (64, 64), (128, 128), (256, 256)])
     print("Ícone salvo em", os.path.abspath(destino))
