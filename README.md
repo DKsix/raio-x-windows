@@ -43,6 +43,12 @@ Guia com detalhes e solução de problemas: **[docs/INSTALAR.md](docs/INSTALAR.m
 
 ![Duplicados](docs/imagens/duplicados.png)
 
+| Mapa da pasta | Maiores arquivos |
+|---|---|
+| ![Mapa](docs/imagens/mapa.png) | ![Maiores arquivos](docs/imagens/maiores.png) |
+
+*Prints tirados automaticamente no Windows, com um HD de exemplo.*
+
 ### Duplicados: dois modos
 
 - **Rápido (nome + tamanho):** instantâneo e não abre nenhum arquivo. Acha trabalhos copiados.
