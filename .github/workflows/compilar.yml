@@ -66,11 +66,14 @@ jobs:
       - name: Prints do app rodando no Windows
         shell: pwsh
         run: |
-          python ferramentas/criar_demo.py C:\
+          $demo = if (Test-Path D:\) { "D:\" } else { "C:\" }
+          python ferramentas/criar_demo.py $demo
+          if ($LASTEXITCODE -ne 0) { throw "Demo falhou" }
           $env:RAIOX_DADOS = "$env:RUNNER_TEMP\raiox-dados"
           $srv = Start-Process -FilePath "dist\RaioX\RaioX.exe" -ArgumentList "--sem-janela","--porta","47199" -PassThru
           Start-Sleep -Seconds 4
-          python ferramentas/capturas.py http://127.0.0.1:47199/ "C:\HD Fotos" prints
+          python ferramentas/capturas.py http://127.0.0.1:47199/ "$($demo)HD Fotos" prints
+          if ($LASTEXITCODE -ne 0) { throw "Prints falharam" }
           Stop-Process -Id $srv.Id
 
       - uses: actions/upload-artifact@v4

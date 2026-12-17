@@ -1,13 +1,15 @@
 """Cria um "HD de fotógrafo" de mentira para testar e tirar prints do Raio-X.
 
-Os arquivos são esparsos (truncate): mostram o tamanho de verdade mas quase não ocupam disco
-no macOS/Linux. No Windows, use --pequeno (tamanhos divididos por 1000).
+Os arquivos são esparsos: mostram o tamanho de verdade mas quase não ocupam disco (APFS, ext4
+e NTFS). Se o disco começar a encher de verdade, o script para sozinho.
+Com --pequeno os tamanhos são divididos por 1000.
 
 Uso: python ferramentas/criar_demo.py PASTA_DESTINO [--pequeno]
 """
 
 import os
 import random
+import shutil
 import sys
 
 MB = 1024 * 1024
@@ -28,6 +30,22 @@ def esparso(f):
         raise SystemExit("Não consegui criar arquivo esparso; use --pequeno")
 
 
+def estender(f, tamanho):
+    """Aumenta o arquivo sem gravar zeros (no Windows, f.truncate grava zeros de verdade)."""
+    if os.name != "nt":
+        f.truncate(tamanho)
+        return
+    import ctypes
+    import msvcrt
+    from ctypes import wintypes
+    f.flush()
+    k32 = ctypes.windll.kernel32
+    h = wintypes.HANDLE(msvcrt.get_osfhandle(f.fileno()))
+    if not k32.SetFilePointerEx(h, ctypes.c_longlong(tamanho), None, 0) or not k32.SetEndOfFile(h):
+        raise SystemExit("Não consegui aumentar o arquivo esparso")
+    f.seek(0, 2)
+
+
 def criar(caminho, tamanho, escala):
     os.makedirs(os.path.dirname(caminho), exist_ok=True)
     with open(caminho, "wb") as f:
@@ -35,7 +53,7 @@ def criar(caminho, tamanho, escala):
         tamanho = max(1, int(tamanho / escala))
         # um byte diferente no início para o modo "conteúdo" não achar tudo igual
         f.write(os.urandom(min(64, tamanho)))
-        f.truncate(tamanho)
+        estender(f, tamanho)
 
 
 def copiar_esparso(origem, destino, escala=1):
@@ -53,14 +71,22 @@ def copiar_esparso(origem, destino, escala=1):
             with open(dst, "wb") as f:
                 esparso(f)
                 f.write(inicio)
-                f.truncate(os.path.getsize(src))
+                estender(f, os.path.getsize(src))
     vigiar(destino)
+
+
+LIVRE_NO_INICIO = {}
 
 
 def vigiar(pasta, limite=300 * MB):
     """Para tudo se os arquivos começarem a ocupar disco de verdade."""
-    if os.name == "nt":
-        return  # sem st_blocks no Windows; lá a marcação esparsa já falha alto se não der
+    if os.name == "nt":  # sem st_blocks no Windows: confere o espaço livre do disco
+        raiz = os.path.splitdrive(os.path.abspath(pasta))[0] + "\\"
+        livre = shutil.disk_usage(raiz).free
+        inicio = LIVRE_NO_INICIO.setdefault(raiz, livre)
+        if inicio - livre > limite:
+            raise SystemExit("Abortado: a demo já ocupa %d MB de verdade" % ((inicio - livre) // MB))
+        return
     usado = 0
     for raiz, _, arquivos in os.walk(pasta):
         for a in arquivos:
@@ -87,6 +113,8 @@ def main():
     hd = os.path.join(destino, "HD Fotos")
     if os.path.exists(hd):
         raise SystemExit("Já existe: %s (apague antes)" % hd)
+    os.makedirs(hd)
+    vigiar(hd)
     trabalhos = {
         "2024": [("Casamento Ana e Pedro", 420, 14), ("15 anos Maria Clara", 260, 6), ("Ensaio gestante Júlia", 120, 2),
                  ("Formatura Medicina", 380, 9), ("Batizado Davi", 90, 2)],
@@ -97,6 +125,7 @@ def main():
     for ano, lista in trabalhos.items():
         for nome, fotos, videos in lista:
             trabalho(os.path.join(hd, "Trabalhos", ano), nome, fotos, videos, rnd, escala)
+            vigiar(hd)
 
     # Trabalhos copiados sem querer
     copiar_esparso(os.path.join(hd, "Trabalhos", "2024", "Casamento Ana e Pedro"),
