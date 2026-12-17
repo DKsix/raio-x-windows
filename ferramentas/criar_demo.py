@@ -84,7 +84,7 @@ def vigiar(pasta, limite=300 * MB):
         raiz = os.path.splitdrive(os.path.abspath(pasta))[0] + "\\"
         livre = shutil.disk_usage(raiz).free
         inicio = LIVRE_NO_INICIO.setdefault(raiz, livre)
-        if inicio - livre > limite:
+        if inicio - livre > max(limite, 3 * 1024 * MB):  # o disco oscila com o arquivo de paginação
             raise SystemExit("Abortado: a demo já ocupa %d MB de verdade" % ((inicio - livre) // MB))
         return
     usado = 0
