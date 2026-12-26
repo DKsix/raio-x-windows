@@ -76,6 +76,7 @@ def salvar_analise(analise):
     indice = _indice()
     indice[chave] = {
         "raiz": analise.raiz,
+        "raizes": analise.raizes,
         "data": analise.fim or time.time(),
         "bytes": analise.d_tamanho[0] if analise.d_tamanho else 0,
         "arquivos": len(analise.f_nome),

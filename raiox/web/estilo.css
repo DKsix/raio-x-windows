@@ -178,6 +178,8 @@ main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
 .dup-lugar .tam { font-variant-numeric: tabular-nums; color: var(--suave); text-align: right; }
 .marcar { display: inline-flex; align-items: center; gap: 8px; color: var(--suave); margin-bottom: 14px; cursor: pointer; }
 .marcar input { accent-color: var(--azul); }
+.marcar.juntar { display: flex; margin: 12px 0 0; }
+.etiqueta.disco { display: inline-block; margin-bottom: 2px; color: var(--azul-claro); }
 .explica { background: var(--cartao); border: 1px solid var(--borda); border-radius: var(--raio); padding: 13px 15px; color: var(--suave); line-height: 1.5; margin-bottom: 18px; font-size: 13px; }
 .explica strong { color: var(--texto); }
 

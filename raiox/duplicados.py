@@ -6,7 +6,11 @@ Dois modos:
               Acha também cópias renomeadas. Abre os arquivos SÓ PARA LEITURA ("rb").
 
 Pastas repetidas: quando muitos arquivos de uma pasta têm cópia em outra pasta, as duas são
-comparadas pelo tamanho que têm em comum. O app sobe pelas pastas-mãe enquanto elas continuam
+comparadas pelo tamanho que têm em comum.
+
+Vários discos: com "só entre discos", ficam apenas os arquivos e pastas que existem em mais de
+um disco. A comparação de pastas para antes de juntar um disco inteiro com outro, para continuar
+mostrando o nome de cada trabalho. O app sobe pelas pastas-mãe enquanto elas continuam
 parecidas, para mostrar o trabalho inteiro ("Casamento Ana") em vez de só "RAW".
 """
 
@@ -40,8 +44,11 @@ def digital_do_arquivo(caminho_os, tamanho):
 
 
 class BuscaDuplicados:
-    def __init__(self, analise, modo="rapido", minimo=1024 * 1024, min_pasta=MIN_PASTA):
+    def __init__(self, analise, modo="rapido", minimo=1024 * 1024, min_pasta=MIN_PASTA,
+                 so_entre_discos=False):
         self.a = analise
+        self.so_entre_discos = bool(so_entre_discos and analise.raizes)
+        self.disco = analise.discos_das_pastas() if analise.raizes else None
         self.min_pasta = min_pasta
         self.modo = "conteudo" if modo == "conteudo" else "rapido"
         self.minimo = max(1, int(minimo))
@@ -59,7 +66,8 @@ class BuscaDuplicados:
     def progresso(self):
         return {"estado": self.estado, "modo": self.modo, "minimo": self.minimo, "fase": self.fase,
                 "feito": self.feito, "total": self.total, "bytes_lidos": self.bytes_lidos,
-                "inicio": self.inicio, "fim": self.fim, "erro": self.erro}
+                "inicio": self.inicio, "fim": self.fim, "erro": self.erro,
+                "so_entre_discos": self.so_entre_discos}
 
     # ------------------------------------------------------------ principal
 
@@ -99,6 +107,8 @@ class BuscaDuplicados:
                 lotes.append(ids[i:j])
             i = j
         del ids
+        if self.so_entre_discos:  # antes de abrir arquivo: lote de um disco só não interessa
+            lotes = [l for l in lotes if self._em_varios_discos(l)]
 
         grupos = []
         if self.modo == "rapido":
@@ -108,7 +118,7 @@ class BuscaDuplicados:
                 for f in lote:
                     por_nome.setdefault(a.f_nome[f].casefold(), []).append(f)
                 for membros in por_nome.values():
-                    if len(membros) > 1:
+                    if self._vale(membros):
                         grupos.append((tams[membros[0]], membros))
             return grupos
 
@@ -144,11 +154,31 @@ class BuscaDuplicados:
                     if dig is not None:
                         por_digital.setdefault(dig, []).append(f)
                 for membros in por_digital.values():
-                    if len(membros) > 1:
+                    if self._vale(membros):
                         grupos.append((tams[membros[0]], membros))
         finally:
             memoria.fechar()
         return grupos
+
+    # ------------------------------------------------------------ discos
+
+    def _em_varios_discos(self, membros):
+        pasta = self.a.f_pasta
+        primeiro = self.disco[pasta[membros[0]]]
+        return any(self.disco[pasta[f]] != primeiro for f in membros)
+
+    def _vale(self, membros):
+        return len(membros) > 1 and (not self.so_entre_discos or self._em_varios_discos(membros))
+
+    def _amostra_de_copias(self, membros):
+        """Limita as cópias comparadas sem deixar um disco de fora."""
+        if self.disco is None or len(membros) <= MAX_COPIAS_POR_GRUPO:
+            return membros[:MAX_COPIAS_POR_GRUPO]
+        por_disco = {}
+        for f in membros:
+            por_disco.setdefault(self.disco[self.a.f_pasta[f]], []).append(f)
+        vez = [(n, d, f) for d, fs in por_disco.items() for n, f in enumerate(fs)]
+        return [f for _, _, f in sorted(vez)[:MAX_COPIAS_POR_GRUPO]]
 
     # ------------------------------------------------------------ pastas
 
@@ -169,12 +199,16 @@ class BuscaDuplicados:
 
         comum = {}
         for tam, membros in grupos:
-            membros = membros[:MAX_COPIAS_POR_GRUPO]
+            membros = self._amostra_de_copias(membros)
             pastas = [a.f_pasta[f] for f in membros]
             for i in range(len(pastas)):
                 for j in range(i + 1, len(pastas)):
                     x, y = pastas[i], pastas[j]
+                    if self.so_entre_discos and self.disco[x] == self.disco[y]:
+                        continue
                     while x >= 0 and y >= 0 and x != y and not ancestral(x, y) and not ancestral(y, x):
+                        if self.disco is not None and (pai[x] == 0 or pai[y] == 0):
+                            break  # juntar um disco inteiro esconderia o nome dos trabalhos
                         k = (x, y) if x < y else (y, x)
                         comum[k] = comum.get(k, 0) + tam
                         x = pai[x]
@@ -290,11 +324,14 @@ class BuscaDuplicados:
         resultado.sort(key=lambda r: -r["desperdicio"])
         return resultado
 
+    def _nome_disco(self, pasta):
+        return None if self.disco is None else self.a.d_nome[self.disco[pasta]]
+
     def _info_pasta(self, p, pct):
         a = self.a
         mae = a.d_pai[p]
         rotulo = a.d_nome[p] if mae <= 0 else "%s › %s" % (a.d_nome[mae], a.d_nome[p])
-        return {"id": p, "nome": a.d_nome[p], "rotulo": rotulo, "caminho": a.caminho_pasta(p), "tamanho": a.d_tamanho[p],
+        return {"id": p, "disco": self._nome_disco(p), "nome": a.d_nome[p], "rotulo": rotulo, "caminho": a.caminho_pasta(p), "tamanho": a.d_tamanho[p],
                 "arquivos": a.d_arquivos[p], "modificado": a.d_mtime[p] or None, "pct": round(pct, 4)}
 
     # ------------------------------------------------------------ resultado
@@ -344,7 +381,7 @@ class BuscaDuplicados:
                 p = a.f_pasta[f]
                 if p not in cache_pastas:
                     cache_pastas[p] = a.caminho_pasta(p)
-                copias.append({"id": f, "nome": a.f_nome[f], "pasta_id": p, "pasta": cache_pastas[p],
+                copias.append({"id": f, "disco": self._nome_disco(p), "nome": a.f_nome[f], "pasta_id": p, "pasta": cache_pastas[p],
                                "modificado": a.f_mtime[f] or None})
             arquivos.append({"tamanho": tam, "copias": copias, "desperdicio": desp,
                              "cat": util.categoria(a.f_nome[membros[0]]), "em_pasta_repetida": dentro})
@@ -352,6 +389,7 @@ class BuscaDuplicados:
         return {
             "modo": self.modo,
             "minimo": self.minimo,
+            "so_entre_discos": self.so_entre_discos,
             "total_desperdicio": total_desperdicio,
             "desperdicio_fora_das_pastas": desperdicio_fora,
             "total_grupos": len(grupos),

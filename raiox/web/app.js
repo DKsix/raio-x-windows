@@ -131,12 +131,18 @@ function atualizarLateral() {
     html = `<div>Análise aberta</div><div class="raiz">${esc(a.raiz)}</div>
       <div>${tam(a.bytes)} · ${plural(a.arquivos, "arquivo", "arquivos")}</div>
       <div class="fraco">Feita em ${dataHora(a.fim)}</div>
-      <button class="btn pequeno" data-acao="analisar" data-caminho="${esc(a.raiz)}">${ic("recarregar", "i p")} Analisar de novo</button>`;
+      <button class="btn pequeno" data-acao="analisar" ${alvoAnalise(a)}>${ic("recarregar", "i p")} Analisar de novo</button>`;
   } else {
     html = `<div>Análise ${a.estado === "cancelada" ? "cancelada" : "com erro"}.</div><div class="raiz">${esc(a.raiz)}</div>`;
   }
   if (el.dataset.html !== html) { el.innerHTML = html; el.dataset.html = html; }
 }
+
+// Atributos do botão "Analisar de novo": um disco só, ou a lista dos discos analisados juntos.
+const alvoAnalise = (a) => (a.raizes && a.raizes.length
+  ? `data-raizes="${esc(JSON.stringify(a.raizes))}"`
+  : `data-caminho="${esc(a.raiz)}"`);
+const etiquetaDisco = (nome) => (nome ? `<span class="etiqueta disco">${esc(nome)}</span>` : "");
 
 // ------------------------------------------------------------------ INÍCIO
 async function telaInicio() {
@@ -146,11 +152,16 @@ async function telaInicio() {
       Quando achar algo, clique em <em>Mostrar no Explorer</em> e decida você o que fazer.</div></div>
     <h2>Discos deste computador</h2>
     <div class="grade-discos" id="discos"><div class="carregando">Lendo os discos…</div></div>
+    <div id="juntos"></div>
     <div class="linha-botoes"><button class="btn" data-acao="seletor">${ic("pasta")} Analisar uma pasta específica…</button></div>
     <h2>Análises anteriores</h2>
     <div id="recentes"><div class="carregando">…</div></div>`;
   const [d, r] = await Promise.all([api("/api/discos"), api("/api/recentes")]);
-  $("#discos").innerHTML = d.discos.length ? d.discos.map(cartaoDisco).join("") : `<div class="vazio">Nenhum disco encontrado.</div>`;
+  $("#discos").innerHTML = d.discos.length ? d.discos.map((x) => cartaoDisco(x, d.discos.length > 1)).join("") : `<div class="vazio">Nenhum disco encontrado.</div>`;
+  if (d.discos.length > 1) {
+    $("#juntos").innerHTML = `<div class="linha-botoes"><button class="btn primario" data-acao="analisar-juntos">${ic("copia", "i p")} Analisar os marcados juntos</button></div>
+      <p class="nota">Lê os discos marcados de uma vez, para achar o que está repetido de um disco para o outro.</p>`;
+  }
   const aberta = analisePronta() ? S.estado.analise.raiz : null;
   $("#recentes").innerHTML = r.analises.length
     ? `<div class="lista-simples">${r.analises.slice(0, 8).map((x) => `
@@ -158,13 +169,13 @@ async function telaInicio() {
           <div class="meio"><strong>${esc(x.raiz)}</strong><span class="suave">${tam(x.bytes)} · ${plural(x.arquivos, "arquivo", "arquivos")} · ${dataHora(x.data)}</span></div>
           ${x.raiz === aberta ? `<button class="btn pequeno" data-acao="tela" data-tela="navegar">Aberta</button>`
             : `<button class="btn pequeno" data-acao="abrir-salva" data-raiz="${esc(x.raiz)}">Abrir</button>`}
-          <button class="btn pequeno" data-acao="analisar" data-caminho="${esc(x.raiz)}">Analisar de novo</button>
+          <button class="btn pequeno" data-acao="analisar" ${alvoAnalise(x)}>Analisar de novo</button>
         </div>`).join("")}</div>
        <p class="nota">Abrir mostra a análise como estava naquele dia (é instantâneo). “Analisar de novo” lê o disco outra vez.</p>`
     : `<div class="explica">Nenhuma análise ainda. Escolha um disco acima. Um HD grande pode levar alguns minutos na primeira vez.</div>`;
 }
 
-function cartaoDisco(d) {
+function cartaoDisco(d, podeJuntar) {
   const uso = d.total ? d.usado / d.total : 0;
   const cls = uso > 0.95 ? "lotado" : uso > 0.85 ? "cheio" : "";
   const tipo = { local: "interno", removivel: "removível", rede: "rede" }[d.tipo] || d.tipo;
@@ -173,6 +184,7 @@ function cartaoDisco(d) {
     <div class="medidor ${cls}"><i style="width:${(uso * 100).toFixed(1)}%"></i></div>
     <div class="disco-info"><span>${tam(d.usado)} usados de ${tam(d.total)}</span><span>${tam(d.livre)} livres</span></div>
     <button class="btn primario" data-acao="analisar" data-caminho="${esc(d.caminho)}">Analisar este disco</button>
+    ${podeJuntar ? `<label class="marcar juntar"><input type="checkbox" class="disco-juntar" value="${esc(d.caminho)}" ${d.tipo === "rede" ? "" : "checked"}> Comparar junto</label>` : ""}
   </div>`;
 }
 
@@ -207,9 +219,9 @@ document.addEventListener("keydown", (e) => {
   if (e.key === "Escape" && !$("#modal").hidden) $("#modal").hidden = true;
 });
 
-async function analisar(caminho) {
+async function analisar(alvo) {
   try {
-    await api("/api/analisar", { caminho });
+    await api("/api/analisar", Array.isArray(alvo) ? { caminhos: alvo } : { caminho: alvo });
     S.pasta = 0; S.dupCache = null; S.destaque = null; S.cat = "";
     S.esperando = true;
     await ciclo();
@@ -270,7 +282,7 @@ async function telaNavegar() {
           <button data-acao="modo" data-modo="lista" class="${S.modo === "lista" ? "ativo" : ""}">${ic("lista", "i p")} Lista</button>
           <button data-acao="modo" data-modo="mapa" class="${S.modo === "mapa" ? "ativo" : ""}">${ic("mapa", "i p")} Mapa</button>
         </div>
-        <button class="btn" data-acao="mostrar" data-tipo="pasta" data-id="${p.id}">${ic("abrir", "i p")} Mostrar no Explorer</button>
+        ${p.id === 0 && (S.estado.analise.raizes || []).length ? "" : `<button class="btn" data-acao="mostrar" data-tipo="pasta" data-id="${p.id}">${ic("abrir", "i p")} Mostrar no Explorer</button>`}
       </div>
     </div>
     ${tipos.length ? `<div class="barra-tipos">${barra}</div><div class="legenda">${legenda}</div>` : ""}
@@ -481,6 +493,8 @@ function dupOpcoes(prog) {
   const a = S.estado.analise;
   const modo = (prog && prog.modo) || "rapido";
   const minimo = (prog && prog.minimo) || 1048576;
+  const varios = (a.raizes || []).length > 1;
+  const entre = prog ? prog.so_entre_discos : true;
   const opcoesMin = [[102400, "100 KB"], [1048576, "1 MB"], [10485760, "10 MB"], [104857600, "100 MB"], [1073741824, "1 GB"]];
   tela.innerHTML = `<div class="painel">
     <div class="local-atual">${ic("disco")}<span>Em</span><strong>${esc(a.raiz)}</strong><span class="fraco">(análise toda)</span></div>
@@ -493,6 +507,7 @@ function dupOpcoes(prog) {
         <div><strong>Pelo conteúdo: confere um pedaço de cada arquivo</strong>
         <span>Mais lento: lê o início, o meio e o fim dos arquivos que têm o mesmo tamanho (só leitura). Acha também cópias que foram renomeadas. Da segunda vez é bem mais rápido.</span></div></label>
     </div>
+    ${varios ? `<label class="marcar"><input type="checkbox" id="dup-entre" ${entre ? "checked" : ""}> Só o que está em mais de um disco</label><br>` : ""}
     <label class="campo">Ignorar arquivos menores que
       <select id="dup-min">${opcoesMin.map(([v, t]) => `<option value="${v}" ${v === minimo ? "selected" : ""}>${t}</option>`).join("")}</select></label>
     <div class="linha-botoes">
@@ -520,11 +535,11 @@ function dupResultado() {
   const arquivos = S.esconder ? r.arquivos.filter((g) => !g.em_pasta_repetida) : r.arquivos;
   tela.innerHTML = `
     <div class="resumo-cartoes">
-      <div class="cartao destaque"><span>Espaço ocupado por cópias</span><b>${tam(r.total_desperdicio)}</b><span>é o que sobraria se cada arquivo existisse uma vez só</span></div>
+      <div class="cartao destaque"><span>Espaço ocupado por cópias</span><b>${tam(r.total_desperdicio)}</b><span>${r.so_entre_discos ? "somando as cópias nos discos comparados" : "é o que sobraria se cada arquivo existisse uma vez só"}</span></div>
       <div class="cartao"><span>Pastas repetidas</span><b>${fmtN.format(r.total_pastas)}</b><span>trabalhos copiados inteiros ou quase</span></div>
       <div class="cartao"><span>Arquivos com cópia</span><b>${fmtN.format(r.total_grupos)}</b><span>${plural(r.total_copias, "cópia a mais", "cópias a mais")}</span></div>
     </div>
-    <div class="explica">Busca ${modo}, ignorando arquivos menores que ${tam(r.minimo)} (levou ${duracao(r.duracao)}).
+    <div class="explica">${r.so_entre_discos ? "<strong>Só o que está em mais de um disco.</strong> A cópia no outro disco pode ser o seu único backup.<br>" : ""}Busca ${modo}, ignorando arquivos menores que ${tam(r.minimo)} (levou ${duracao(r.duracao)}).
       <strong>Antes de apagar qualquer coisa, abra as duas pastas</strong> e confira qual é a cópia: o Raio-X só aponta onde estão.
       ${r.sem_leitura ? `<br>${plural(r.sem_leitura, "arquivo não pôde ser lido", "arquivos não puderam ser lidos")} (sem permissão ou em uso).` : ""}
       <div class="linha-botoes"><button class="btn pequeno" data-acao="dup-nova">Nova busca</button></div></div>
@@ -549,7 +564,7 @@ const maisBotao = (n) => (n > S.dupVer ? `<div class="linha-botoes"><button clas
 
 function lugarPasta(p, mostrarPct) {
   return `<div class="dup-lugar"><span class="ic">${ic("pasta")}</span>
-    <div class="dup-caminho"><button class="link" data-acao="entrar" data-id="${p.id}" title="${esc(p.caminho)}">\u200E${esc(p.caminho)}</button>
+    <div class="dup-caminho">${etiquetaDisco(p.disco)}<button class="link" data-acao="entrar" data-id="${p.id}" title="${esc(p.caminho)}">\u200E${esc(p.caminho)}</button>
       <small>${plural(p.arquivos, "arquivo", "arquivos")} · arquivo mais recente de ${data(p.modificado)}${mostrarPct ? ` · ${pct(p.pct)} dela tem cópia na outra` : ""}</small></div>
     <span class="tam">${tam(p.tamanho)}</span>
     <button class="mostrar" data-acao="mostrar" data-tipo="pasta" data-id="${p.id}">${ic("abrir", "i p")}<span>Mostrar</span></button></div>`;
@@ -573,7 +588,7 @@ function cartaoArquivoDup(g) {
     <strong>${esc(g.copias[0].nome)} · ${g.copias.length} cópias · ${tam(g.tamanho)} cada</strong>
     <span class="desp">${tam(g.desperdicio)} a mais</span></div>
     ${g.copias.map((c) => `<div class="dup-lugar"><span class="ic">${ic("arquivo")}</span>
-      <div class="dup-caminho"><button class="link" data-acao="ir-arquivo" data-pasta="${c.pasta_id}" data-id="${c.id}" title="${esc(c.pasta)}">\u200E${esc(c.pasta)}</button>
+      <div class="dup-caminho">${etiquetaDisco(c.disco)}<button class="link" data-acao="ir-arquivo" data-pasta="${c.pasta_id}" data-id="${c.id}" title="${esc(c.pasta)}">\u200E${esc(c.pasta)}</button>
         <small>${esc(c.nome)} · modificado em ${data(c.modificado)}</small></div>
       <span class="tam"></span>
       <button class="mostrar" data-acao="mostrar" data-tipo="arquivo" data-id="${c.id}">${ic("abrir", "i p")}<span>Mostrar</span></button></div>`).join("")}</div>`;
@@ -583,7 +598,12 @@ function cartaoArquivoDup(g) {
 const ACOES = {
   tela: (d) => ir(d.tela),
   seletor: () => abrirSeletor(""),
-  analisar: (d) => analisar(d.caminho),
+  analisar: (d) => analisar(d.raizes ? JSON.parse(d.raizes) : d.caminho),
+  "analisar-juntos": () => {
+    const marcados = [...tela.querySelectorAll(".disco-juntar:checked")].map((c) => c.value);
+    if (marcados.length < 2) return aviso("Marque pelo menos dois discos.");
+    return analisar(marcados);
+  },
   "abrir-salva": async (d) => {
     try {
       await api("/api/abrir_salva", { raiz: d.raiz });
@@ -605,8 +625,9 @@ const ACOES = {
   "dup-buscar": async () => {
     const modo = (tela.querySelector('input[name="modo"]:checked') || {}).value || "rapido";
     const minimo = +$("#dup-min").value;
+    const so_entre_discos = !!($("#dup-entre") && $("#dup-entre").checked);
     try {
-      await api("/api/duplicados", { modo, minimo });
+      await api("/api/duplicados", { modo, minimo, so_entre_discos });
       S.dupNova = false; S.dupVer = 150;
       await render();
     } catch (e) { aviso(e.message); }

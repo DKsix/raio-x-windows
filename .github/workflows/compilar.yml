@@ -30,7 +30,7 @@ jobs:
         id: versao
         shell: pwsh
         run: |
-          $v = "1.0.0"
+          $v = "1.1.0"
           if ("${{ github.ref_type }}" -eq "tag") { $v = "${{ github.ref_name }}".TrimStart("v") }
           "v=$v" >> $env:GITHUB_OUTPUT
 

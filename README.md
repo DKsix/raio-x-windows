@@ -49,6 +49,12 @@ Guia com detalhes e solução de problemas: **[docs/INSTALAR.md](docs/INSTALAR.m
 
 *Prints tirados automaticamente no Windows, com um HD de exemplo.*
 
+### Comparar um disco com outro
+
+No **Início**, marque dois ou mais discos e clique em **Analisar os marcados juntos**. Em
+**Duplicados**, deixe marcado *Só o que está em mais de um disco*. Os discos precisam estar
+ligados. Antes de apagar algo, lembre que a cópia no outro disco pode ser o único backup.
+
 ### Duplicados: dois modos
 
 - **Rápido (nome + tamanho):** instantâneo e não abre nenhum arquivo. Acha trabalhos copiados.

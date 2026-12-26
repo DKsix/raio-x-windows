@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from . import NOME, VERSAO, dados, util
-from .analise import Analise
+from .analise import Analise, separar_raizes
 from .duplicados import BuscaDuplicados
 
 PASTA_WEB = os.path.join(os.path.dirname(os.path.abspath(__file__)), "web")
@@ -39,19 +39,29 @@ class Estado:
 
     # ------------------------------------------------------------ análise
 
-    def iniciar_analise(self, caminho):
-        if not caminho:
+    def iniciar_analise(self, caminho, caminhos=None):
+        if caminhos:
+            raizes = [util.normalizar_raiz(str(c)) for c in caminhos if str(c).strip()]
+        else:
+            raizes = [util.normalizar_raiz(caminho)] if caminho else []
+        if not raizes:
             raise Erro("Escolha uma pasta ou um disco.")
-        raiz = util.normalizar_raiz(caminho)
-        if not os.path.isdir(util.to_os(raiz)):
-            raise Erro("Não encontrei essa pasta: %s" % raiz)
+        for r in raizes:
+            if not os.path.isdir(util.to_os(r)):
+                raise Erro("Não encontrei essa pasta: %s" % r)
+        if len(raizes) > 1:
+            raizes = separar_raizes(raizes)
+            if len(raizes) < 2:
+                raise Erro("Esses itens são o mesmo lugar (um está dentro do outro). "
+                           "Marque discos diferentes.")
+        raiz = raizes[0]
         with self.trava:
             if self.analise and self.analise.estado == "analisando":
                 raise Erro("Já tem uma análise em andamento.")
             if self.dup and self.dup.estado == "buscando":
                 self.cancelar_dup.set()
             self.cancelar_analise = threading.Event()
-            a = Analise(raiz)
+            a = Analise(raiz, raizes)
             self.analise = a
             self.dup = None
             cancelar = self.cancelar_analise
@@ -65,7 +75,7 @@ class Estado:
                     except Exception:
                         dados.registrar("Não consegui salvar a análise", erro=True)
             except Exception:
-                dados.registrar("Erro na análise de " + raiz, erro=True)
+                dados.registrar("Erro na análise de " + a.raiz, erro=True)
                 a.estado = "erro"
 
         threading.Thread(target=rodar, daemon=True, name="analise").start()
@@ -91,13 +101,13 @@ class Estado:
 
     # ------------------------------------------------------------ duplicados
 
-    def iniciar_dup(self, modo, minimo):
+    def iniciar_dup(self, modo, minimo, so_entre_discos=False):
         a = self.pronta()
         with self.trava:
             if self.dup and self.dup.estado == "buscando":
                 self.cancelar_dup.set()
             self.cancelar_dup = threading.Event()
-            d = BuscaDuplicados(a, modo, minimo)
+            d = BuscaDuplicados(a, modo, minimo, so_entre_discos=so_entre_discos)
             self.dup = d
             cancelar = self.cancelar_dup
         threading.Thread(target=d.executar, args=(cancelar,), daemon=True, name="duplicados").start()
@@ -272,7 +282,10 @@ def criar_servidor(estado, porta=0):
                     estado.abrir_janela()
                 return {"ok": True}
             if rota == "/api/analisar":
-                estado.iniciar_analise(str(corpo.get("caminho") or ""))
+                caminhos = corpo.get("caminhos")
+                if caminhos is not None and not isinstance(caminhos, list):
+                    raise Erro("Pedido inválido.")
+                estado.iniciar_analise(str(corpo.get("caminho") or ""), caminhos)
                 return {"ok": True}
             if rota == "/api/abrir_salva":
                 estado.abrir_salva(str(corpo.get("raiz") or ""))
@@ -287,7 +300,7 @@ def criar_servidor(estado, porta=0):
                     minimo = int(corpo.get("minimo") or 1024 * 1024)
                 except (TypeError, ValueError):
                     raise Erro("Tamanho mínimo inválido.")
-                estado.iniciar_dup(modo, minimo)
+                estado.iniciar_dup(modo, minimo, bool(corpo.get("so_entre_discos")))
                 return {"ok": True}
             if rota == "/api/mostrar":
                 a = estado.pronta()
@@ -296,6 +309,8 @@ def criar_servidor(estado, porta=0):
                     i = int(corpo.get("id"))
                 except (TypeError, ValueError):
                     raise Erro("Item inválido.")
+                if tipo == "pasta" and i == 0 and a.raizes:
+                    raise Erro("Entre em um dos discos para mostrar no Explorer.")
                 if tipo == "pasta" and 0 <= i < len(a.d_nome):
                     caminho, eh_pasta = a.caminho_pasta(i), True
                 elif tipo == "arquivo" and 0 <= i < len(a.f_nome):

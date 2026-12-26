@@ -1,5 +1,7 @@
 **Só visualização: o Raio-X não apaga, não move e não renomeia nada.**
 
+- **Novo na 1.1:** comparar vários discos de uma vez. No Início, marque os discos e clique em
+  *Analisar os marcados juntos*; em Duplicados aparece só o que está em mais de um disco
 - Navegar pelas pastas do maior para o menor (lista ou mapa de blocos)
 - Maiores arquivos, com filtro por tipo
 - Pastas e arquivos duplicados (rápido por nome + tamanho, ou pelo conteúdo)

@@ -14,14 +14,36 @@ from array import array
 
 from . import util
 
-CAMPOS = ["raiz", "inicio", "fim", "disco", "erros", "sem_acesso",
+CAMPOS = ["raiz", "raizes", "inicio", "fim", "disco", "erros", "sem_acesso",
           "d_nome", "d_pai", "d_filhos", "d_inicio", "d_qtd", "d_tamanho", "d_arquivos", "d_mtime",
           "f_nome", "f_pasta", "f_tamanho", "f_mtime"]
 
 
+def separar_raizes(caminhos):
+    """Tira da lista o disco repetido ou que já está dentro de outro.
+
+    Sem isso cada arquivo apareceria duas vezes e pareceria ter uma cópia.
+    """
+    raizes = [util.normalizar_raiz(c) for c in caminhos if str(c or "").strip()]
+    reais = [os.path.normcase(os.path.realpath(r)) for r in raizes]
+
+    def cobre(i, j):  # o disco i já inclui o disco j
+        try:
+            if os.path.samefile(raizes[i], raizes[j]):
+                return i < j
+            return os.path.commonpath([reais[i], reais[j]]) == reais[i]
+        except (OSError, ValueError):  # discos diferentes no Windows
+            return False
+
+    return [r for j, r in enumerate(raizes)
+            if not any(i != j and cobre(i, j) for i in range(len(raizes)))]
+
+
 class Analise:
-    def __init__(self, raiz):
-        self.raiz = util.normalizar_raiz(raiz)
+    def __init__(self, raiz, raizes=None):
+        # Com vários discos, a pasta 0 é só um agrupador e cada disco é uma subpasta dela.
+        self.raizes = list(raizes) if raizes and len(raizes) > 1 else []
+        self.raiz = " + ".join(self.raizes) if self.raizes else util.normalizar_raiz(raiz)
         self.estado = "nova"  # nova | analisando | pronta | cancelada | erro
         self.inicio = None
         self.fim = None
@@ -53,9 +75,11 @@ class Analise:
 
     @classmethod
     def de_salvo(cls, dados):
-        a = cls(dados["raiz"])
+        raizes = dados.get("raizes") or []  # análises da versão 1.0 não têm
+        a = cls(dados["raiz"], raizes)
         for c in CAMPOS:
-            setattr(a, c, dados[c])
+            if c != "raizes":
+                setattr(a, c, dados[c])
         a.estado = "pronta"
         return a
 
@@ -78,9 +102,13 @@ class Analise:
     def executar(self, cancelar):
         self.estado = "analisando"
         self.inicio = time.time()
-        self.disco = util.uso_do_disco(self.raiz)
+        self.disco = None if self.raizes else util.uso_do_disco(self.raiz)
         self._nova_pasta(self.raiz, -1)
-        pilha = [(0, util.to_os(self.raiz))]
+        if self.raizes:
+            discos = [(self._nova_pasta(r, 0), util.to_os(r)) for r in self.raizes]
+            pilha = discos[::-1]
+        else:
+            pilha = [(0, util.to_os(self.raiz))]
         while pilha:
             if cancelar.is_set():
                 self.estado = "cancelada"
@@ -146,6 +174,13 @@ class Analise:
             i = self.d_pai[i]
         return os.path.join(self.raiz, *reversed(partes)) if partes else self.raiz
 
+    def discos_das_pastas(self):
+        """Para cada pasta, o número da pasta-disco onde ela está (só com vários discos)."""
+        disco = array("i", [0]) * len(self.d_nome)
+        for i in range(1, len(self.d_nome)):
+            disco[i] = i if self.d_pai[i] == 0 else disco[self.d_pai[i]]
+        return disco
+
     def caminho_arquivo(self, f):
         return os.path.join(self.caminho_pasta(self.f_pasta[f]), self.f_nome[f])
 
@@ -180,6 +215,7 @@ class Analise:
     def resumo(self):
         return {
             "raiz": self.raiz,
+            "raizes": self.raizes,
             "estado": self.estado,
             "inicio": self.inicio,
             "fim": self.fim,
